@@ -1,0 +1,15 @@
+# Build directory
+/build/
+cmake-build-*/
+
+# Compiled files
+*.exe
+*.o
+*.obj
+*.a
+*.dll
+*.so
+*.pdb
+
+# Temporary files
+*.log
