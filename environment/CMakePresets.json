@@ -1,0 +1,55 @@
+{
+    "version": 3,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 22,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "ucrt64-debug",
+            "displayName": "MSYS2 UCRT64 Debug (environment checks)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/ucrt64-debug",
+            "environment": {
+                "PATH": "C:/msys64/ucrt64/bin;$penv{PATH}"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "BUILD_TESTING": "ON",
+                "ROBOMASTER_WITH_RAYLIB": "ON",
+                "CMAKE_CXX_COMPILER": "C:/msys64/ucrt64/bin/g++.exe",
+                "CMAKE_MAKE_PROGRAM": "C:/msys64/ucrt64/bin/ninja.exe",
+                "CMAKE_PREFIX_PATH": "C:/msys64/ucrt64",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+            }
+        },
+        {
+            "name": "ucrt64-console",
+            "displayName": "MSYS2 UCRT64 Debug (no Raylib)",
+            "inherits": "ucrt64-debug",
+            "binaryDir": "${sourceDir}/build/ucrt64-console",
+            "cacheVariables": {
+                "ROBOMASTER_WITH_RAYLIB": "OFF"
+            }
+        }
+    ],
+    "buildPresets": [
+        { "name": "ucrt64-debug", "configurePreset": "ucrt64-debug" },
+        { "name": "ucrt64-console", "configurePreset": "ucrt64-console" }
+    ],
+    "testPresets": [
+        {
+            "name": "ucrt64-debug",
+            "configurePreset": "ucrt64-debug",
+            "output": { "outputOnFailure": true },
+            "execution": { "noTestsAction": "error", "timeout": 20 }
+        },
+        {
+            "name": "ucrt64-console",
+            "configurePreset": "ucrt64-console",
+            "output": { "outputOnFailure": true },
+            "execution": { "noTestsAction": "error", "timeout": 20 }
+        }
+    ]
+}

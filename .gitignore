@@ -1,6 +1,8 @@
 # Build directory
 /build/
 cmake-build-*/
+environment/build/
+out/build/
 
 # Compiled files
 *.exe
@@ -10,6 +12,38 @@ cmake-build-*/
 *.dll
 *.so
 *.pdb
+*.lib
+*.dylib
+*.ilk
 
-# Temporary files
+# CMake, Ninja and CTest output
+CMakeFiles/
+CMakeCache.txt
+CMakeUserPresets.json
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/Temporary/
+compile_commands.json
+build.ninja
+.ninja_deps
+.ninja_log
+
+# Runtime output and test logs
+battle_records.txt
+raylib-smoke.png
 *.log
+
+# Local caches and temporary files
+.cache/
+.vs/
+__pycache__/
+*.pyc
+*.tmp
+*.bak
+*.swp
+*~
+
+# Local environment variables
+.env
+.env.*
+!.env.example
