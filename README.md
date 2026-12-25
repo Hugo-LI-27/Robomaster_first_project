@@ -37,7 +37,7 @@
 | Infantry 步兵 | 140 | 20 | 20 | 2 m | 3 m | 625 / 675 mm |
 | Sentry 哨兵 | 150 | 24 | 15 | 1 m | 5 m | 675 mm |
 
-以上为本项目自行制定的模拟规则与数值，并非 RoboMaster 官方比赛规则。完整规则与设计取舍见 [需求说明](docs/REQUIREMENTS.md) 和 [设计决策](docs/DECISIONS.md)。
+以上为本项目自行制定的模拟规则与数值，并非 RoboMaster 官方比赛规则。完整规则及地图参数见 [比赛规则](docs/RULES.md)。
 
 ## 运行展示
 
@@ -113,7 +113,7 @@ include/          核心类与几何、碰撞接口
 src/              机器人、地图、地形、战斗结算及控制台入口
 visualization/    Raylib 场景、模型、相机、交互与 HUD
 tests/            核心回归测试与独立图形验收
-docs/             规则、架构、设计决策、测试记录及截图
+docs/             规则、架构、测试记录及截图
 environment/      环境配置与工作区预设
 ```
 
@@ -129,7 +129,7 @@ environment/      环境配置与工作区预设
 .\visualization\build.ps1 Check -BuildDir build\check -OutDir build\check\run
 ```
 
-完整的测试范围、独立验收结果与证据见 [项目测试记录](docs/PROGRESS.md)。
+完整的测试范围、独立验收结果与证据见 [项目测试记录](docs/TESTING.md)。
 
 ## 已知限制
 

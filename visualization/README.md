@@ -1,6 +1,6 @@
 # Raylib 三维战术指挥台（visualization/）
 
-这是项目的独立 C++17 三维前端，由 AI 辅助开发；核心战斗规则仍在原 `include/`、`src/`，可视化只读取核心公开接口与记录流。完整项目功能、规则、三型属性、三维地图、OBB/SAT、同时结算、胜负裁决、记录说明与运行截图见根 [README](../README.md)；架构见 [ARCHITECTURE](../docs/ARCHITECTURE.md)，验收证据见 [PROGRESS](../docs/PROGRESS.md)。
+这是项目的独立 C++17 三维前端，由 AI 辅助开发；核心战斗规则仍在原 `include/`、`src/`，可视化只读取核心公开接口与记录流。项目概览与运行截图见根 [README](../README.md)，完整比赛规则见 [RULES](../docs/RULES.md)，架构见 [ARCHITECTURE](../docs/ARCHITECTURE.md)，验收结果见 [TESTING](../docs/TESTING.md)。
 
 ## 构建与运行
 
@@ -52,7 +52,7 @@ Set-Location -LiteralPath 'E:\Robomaster_first_project\project'
 - “结束本方”时余下就绪单位自动跳过：`Round: N<标签> Skipped (end of side)`；
 - 窗口关闭时核心尚未判出结果：`———— Battle Cancelled | Round: N | Phase: Blue planning / Red planning / Replay ————`，同一局只写一次；规划阶段 N 为当前回合，回放阶段 N 为正在回放的回合；已完赛不写。
 
-正式版 `run()` 在窗口循环结束后调用 `match->cancel()`，因此 `--demo` 提前结束也会在 `demo_records.txt` 留下 `Battle Cancelled`。控制台版 `src/main.cpp` 的 EOF 中断仍不写取消标记（需改核心，不在本轮授权范围）。详见根 README“比赛记录”“已知限制”。
+正式版 `run()` 在窗口循环结束后调用 `match->cancel()`，因此 `--demo` 提前结束也会在 `demo_records.txt` 留下 `Battle Cancelled`。控制台版 `src/main.cpp` 的 EOF 中断仍不写取消标记。详见 [比赛规则](../docs/RULES.md#胜负与记录) 与根 README 的已知限制。
 
 ## 数据、模型和界面
 
@@ -73,11 +73,11 @@ Set-Location -LiteralPath 'E:\Robomaster_first_project\project'
 
 ## 验收状态与截图
 
-2026-12-24 最终独立验收：46 项核心测试与 `graphical_match` 通过；独立图形验收程序 `tests/raylib/visual_acceptance_test.cpp` 的 7 组用例（几何、控制器、非法指令、碰撞与全灭、补给与射程、基地同毁、单方全灭）与 `tests/raylib/presented_frame_test.cpp` 均通过；按独立入口去重共 49/49。前台窗口显示已经桌面/客户区逐像素复核，检查图覆盖 1120×630、1280×720、1440×900、1920×1080。完整记录见根 [PROGRESS](../docs/PROGRESS.md)。
+2026-12-24 最终独立验收：46 项核心测试与 `graphical_match` 通过；独立图形验收程序 `tests/raylib/visual_acceptance_test.cpp` 的 7 组用例（几何、控制器、非法指令、碰撞与全灭、补给与射程、基地同毁、单方全灭）与 `tests/raylib/presented_frame_test.cpp` 均通过；按独立入口去重共 49/49。前台窗口显示已经桌面/客户区逐像素复核，检查图覆盖 1120×630、1280×720、1440×900、1920×1080。完整记录见根 [TESTING](../docs/TESTING.md)。
 
 2026-12-25 本次交付只改了记录补充与文档：正式版 `Build` 成功无警告；独立记录行为测试通过（主动/自动跳过、蓝红规划/回放取消、完赛不写取消）；`rm_command.exe --demo` 退出 0 且 `demo_records.txt` 正确出现取消标记；`graphical_match` 1/1、`visual_acceptance_test` 7/7 复跑通过；未重跑 46 项核心测试（核心未改）。
 
-真实运行截图已纳入仓库 `docs/screenshots/`（初始全景、碰撞调试、坡道 OBB、隧道、回合战报、终局裁决），并在根 README 展示。截图来源及原始验收报告路径见根 README“运行截图”。旧版说明中的 D 盘截图/日志路径与 `window-before.png` 等历史对照图不再作为当前交付引用。
+真实运行截图已纳入仓库 `docs/screenshots/`（初始全景、碰撞调试、坡道 OBB、隧道、回合战报、终局裁决），并在根 README 展示。验收结果及截图来源见 [TESTING](../docs/TESTING.md)。
 
 ## 可选的核心只读接口建议（延期，未实施）
 
