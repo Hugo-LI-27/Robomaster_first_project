@@ -8,6 +8,10 @@
 
 项目提供控制台版和三维图形版，两者共用同一套 C++ 战斗核心。地图通行、射程、弹药、碰撞以及胜负均由实际规则计算，结果随玩家的行动而变化。
 
+**[下载 Windows x64 免编译运行包（ZIP）](https://github.com/Hugo-LI-27/Robomaster_first_project/releases/download/1/RM-Tactical-Command-v1.0.0-Windows-x64.zip)** · [查看发布版本](https://github.com/Hugo-LI-27/Robomaster_first_project/releases/tag/1)
+
+下载后完整解压压缩包，按包内运行说明启动三维版，无需配置 C++ 开发环境。
+
 ![RM Tactical Command 三维战场](docs/screenshots/start.png)
 
 ## 核心特性
