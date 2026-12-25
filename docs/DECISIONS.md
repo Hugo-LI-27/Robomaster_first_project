@@ -13,7 +13,7 @@
 | A05 | 碰撞采用“预测将相交则停在并回退到上一安全位置并停止本轮移动”，不做反弹或穿模；保留 AABB 快筛、OBB 定向盒与 15 轴 SAT。 | `OBB.h::isOBBOverlap`、`Map::canRobotStandAt(const OBB&, const AABB&)`、`Battle::resolveRound`；地图障碍转轴对齐 OBB 后 SAT；静止/阵亡残骸同样占位。 |
 | A06 | 保留 Ground、Highland、Ramp、Tunnel；采用刚性底盘单点接地近似，贴坡姿态由所在位置地形计算（保留 yaw）。 | `Terrain.cpp`；左坡 0→500 mm、高台 500 mm、右坡 500→0；隧道净空 625/675 mm；逐步移动时每步更新 pitch/roll。 |
 | A07 | 先完成无图形可运行整局，再做 Raylib 三维可视化；规则、数值与渲染分离。 | `visualization/` 独立链接 `rm_core`，不修改核心规则；控制台与图形共用 `Battle`、`Map` 与 `setupBattlefield`。 |
-| A08 | 作者负责核心 C++ 业务逻辑；AI 辅助测试与 Raylib 可视化开发。 | 核心在 `include/`、`src/`；`visualization/`、独立图形验收与工程文档由 AI 辅助；教学约定见 [TEACHING_CONTEXT](TEACHING_CONTEXT.md)。 |
+| A08 | 作者负责核心 C++ 业务逻辑；AI 辅助测试与 Raylib 可视化开发。 | 核心在 `include/`、`src/`；`visualization/`、独立图形验收与工程文档由 AI 辅助。 |
 
 ## 规则定稿（原尚待决定项）
 

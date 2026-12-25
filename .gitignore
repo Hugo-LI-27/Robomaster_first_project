@@ -73,3 +73,11 @@ Thumbs.db
 *.secret
 credentials*.json
 secrets*.json
+
+# Local teaching and AI collaboration material
+/AGENTS.md
+/docs/CHATGPT_CONTEXT.md
+/docs/HANDOVER.md
+/docs/PROJECT_CONTEXT.md
+/docs/TEACHING_CONTEXT.md
+/tools/export_chatgpt_context.py
