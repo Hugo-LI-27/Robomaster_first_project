@@ -1,8 +1,20 @@
-# Build directory
-/build/
+# Build directories and CMake trees
+build/
 cmake-build-*/
 environment/build/
 out/build/
+out/
+CMakeFiles/
+CMakeCache.txt
+CMakeUserPresets.json
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/Temporary/
+compile_commands.json
+build.ninja
+.ninja_deps
+.ninja_log
+.ninja_*
 
 # Compiled files
 *.exe
@@ -15,35 +27,49 @@ out/build/
 *.lib
 *.dylib
 *.ilk
+*.exp
+*.dll.a
 
-# CMake, Ninja and CTest output
-CMakeFiles/
-CMakeCache.txt
-CMakeUserPresets.json
-cmake_install.cmake
-CTestTestfile.cmake
-Testing/Temporary/
-compile_commands.json
-build.ninja
-.ninja_deps
-.ninja_log
-
-# Runtime output and test logs
+# Runtime output, screenshots and test logs
 battle_records.txt
+demo_records.txt
+verification_records.txt
+screenshot[0-9]*.png
+rm-*.png
+presented.png
 raylib-smoke.png
 *.log
+*.trace
+*.tmp
+*.bak
+*.orig
+*.rej
 
 # Local caches and temporary files
 .cache/
 .vs/
+.idea/
+.vscode-test/
 __pycache__/
 *.pyc
-*.tmp
-*.bak
 *.swp
 *~
+.DS_Store
+Thumbs.db
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.ipch
+*.tlog
 
-# Local environment variables
+# Local environment variables and credentials
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+credentials*.json
+secrets*.json

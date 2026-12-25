@@ -1,44 +1,71 @@
-# 给新 ChatGPT 对话的项目交接
+# 项目交接（最终交付）
 
-2026-12-16 已核对本地源码并重新编译。请从“地图通行和坡面姿态”继续指导我，先讲原理和修改位置，让我亲手写。旧聊天最后的联动提案尚未落地。
-
-## 考核目标
-
-任务书要求我独立用 C++ 完成离线回合制整局。红蓝各有一座基地、至少三台且至少三种能力有实质差异的机器人。有位置、生命、弹药和行动状态。地图必须有障碍和补给区域，位置与障碍实际影响行动。双方都能人工选择行动，显示战况和反馈。攻击受距离与弹药限制，补给须有明确条件或代价。伤害、耗弹、阵亡和基地受损必须影响后续比赛。
-
-基地摧毁即按既定规则结束。每局还要有回合上限与到限胜负或平局规则。程序须生成并保存初始状态、有效行动、关键状态变化和最终结果。演示前须写清顺序、额度、合法性、占位、攻击、补给、阵亡、终局及冲突的唯一结果，实跑要相符。非法输入和行动给出反馈，避免崩溃、越界、负资源或绕过规则。实际运用封装、继承、多态。最终用 Git 管理历史，发布到 GitHub 后在群中发链接。
+2026-12-25。项目已通过 2026-12-24 最终独立验收，现处于交付收尾阶段：不再新增功能。核心 C++ 业务逻辑由本人负责；AI 辅助测试与 Raylib 可视化开发（含文档整理）。剩余动作只有作者侧的 GitHub 推送与群内发送链接，以及可选的后续改进。
 
 <!-- context:start -->
-## 当前项目和必须保留的选择
+## 项目是什么
 
-这是我参加实验室新人考核的 RoboMaster 战术对抗模拟系统。我的开发环境是 Windows、PowerShell、VS Code、MSYS2 UCRT64、C++17。工作目录 `E:\Robomaster_first_project\project`。当前本地源码比提交历史完整，请依据最新文件指导。任务书允许自定简化规则。真实比赛只供参考，未确定的规则留给我决定。
+实验室新人考核的 RoboMaster 简化回合制对抗程序，C++17，离线运行，Windows 下提供共用核心的两套入口：
 
-坚持三维。`Position` 的 x、y、z 都是 int，单位 mm。机器人位置在底面中心，z 为该点地面高度，姿态角以弧度存储。Hero 已取消。`Team` 用 `std::vector<std::unique_ptr<Robot>>` 独占 Heavy、Infantry、Sentry，索引返回引用。`Battle` 借用红蓝两队和地图。保留 Ground、Highland、Ramp、Tunnel，坡面用刚性底盘。保留 AABB、OBB 与 SAT。先完成命令行实局和回归，之后再做 Raylib 3D。暂缓多点接地、任意 yaw 贴坡和连续碰撞检测。
+- 控制台版 `rm_console.exe`：`src/main.cpp` + `ConsoleUI.cpp`，不依赖 Raylib。
+- Raylib 三维版 `rm_command.exe`：`visualization/` 下的独立三维战术指挥台，含模型、动画回放、战报、小地图、碰撞调试。
 
-双方先提交意图再统一结算。移动按标称 50 mm 同步预测，碰撞前停在最后安全点，静止对象也参与。攻击提交成功就扣弹，移动全部完成后才处理伤害。不要把它讲成攻击与移动在每个时间步同时发生。若一队无人存活，现代码直接终局返回，不再重置行动或增加回合数。
+双方各一座 100 HP 基地、各三台机器人；在 12000 × 8000 mm 三维地图上人工提交行动，统一结算，继续到基地被毁、全灭或 40 回合上限。详细规则见根 [README](../README.md)；架构见 [ARCHITECTURE](ARCHITECTURE.md)；逐条验收见 [REQUIREMENTS](REQUIREMENTS.md)；证据见 [PROGRESS](PROGRESS.md)。
 
-## 真正的开发断点
+## 必须保持的既定规则
 
-最近的历史确认点 `tests/map_obb_obstacle_test.cpp` 本次也通过。地图的 `isInside(const OBB&)` 和 `isObstacle(const OBB&)` 可独立使用。机器人之间已使用 OBB，但地图通行仍只收点加高度或 AABB。历史提案 `Map::canRobotStandAt(const OBB&, const AABB&)` 未声明、未定义。两条移动路径均未接入，`tests/battle_obb_map_test.cpp` 尚不存在。
+- 保持三维：`Position{x,y,z}` 为毫米整数，机器人位置是底面中心，`z` 为地面高度；姿态为弧度 yaw/pitch/roll。地形含 Ground、Highland、Ramp、Tunnel，坡面采用刚性底盘。
+- 三机型：Heavy 180 HP / 10 弹 / 伤害 40 / 移动 1 m / 射程 3 m / 900×800×700；Infantry 140 / 20 / 20 / 2 m / 3 m / 700×600×600；Sentry 150 / 24 / 15 / 1 m / 5 m / 800×800×650。基地 100 HP，是逻辑点，无实体碰撞。
+- 双方先提交、后统一结算：`Battle::resolveRound()` 一次完成。移动按 50 mm 同步预测，地图或机器人 OBB 冲突时停在最后安全位置并结束本轮移动，不绕路、不反弹；静止与阵亡残骸都占位。
+- 结算顺序：所有移动 → 补给（+30 HP、+5 弹，均封顶，行动前须在己方补给区且未满状态）→ 机器人攻击（提交时扣 1 弹、移动结束后按三维底心距判射程，落空不退弹）→ 基地攻击。已成功提交的攻击不会因同回合阵亡取消；伤害依提交顺序逐条应用。
+- 胜负优先级：双方基地俱毁平局；单方基地毁对方胜；双方全灭平局；单方全灭对方胜；到 40 回合先比基地 HP，再比机器人总 HP，仍同则平局。终局后不重置行动状态、不增加回合号。
+- 记录：核心 `Battle::enableRecord` 追加写 `battle_records.txt`，含初始状态、有效行动、`Round End` 完整状态与 `Battle Result`。Raylib 版额外写 `Skipped (voluntary)` / `Skipped (end of side)` 与未完成退出时的 `———— Battle Cancelled | Round: N | Phase: ... ————`。
+- 核心保留 AABB 快筛、OBB 定向盒与 15 轴 SAT；`Robot::tryMove/attack` 等底层入口只用于教学与测试，正式对局走 `Battle::submit*`。
 
-尤其注意坡角。`Battle` 会更新预测地面高度，却沿用旧姿态，没有根据新地点计算 pitch、roll，成功步也没有更新当前姿态。坡道测试检验了 z，并未验证车体最后真的倾斜。`Robot::tryMove` 仅在整次成功后更新姿态。两条路径受阻时分别是停在最后安全点、整次拒绝。共用几何判据时不要顺手改变行动代价。
+## 当前验收结论（2026-12-24）
 
-## 下一节只处理一个小模块
+独立验收对照基准提交 `824eb31`：核心回归 46/46、联合 Check 47/47、两个另行编译的图形程序通过，按独立入口去重 **49/49 通过**；正式版可见窗口 180 帧退出码 0，前台桌面与客户区六场景逐像素对照通过；图形版三场真实对局（第 11 回合蓝方摧毁红方基地、第 40 回合红方按机器人 HP 胜、第 40 回合平局）与控制台逐回合对齐；独立几何/交互用例 7 组全部通过。报告位于本机 `D:\DSH_DATA\temp\rm-ray-accept-1224-172341\final-acceptance.log`（仓库外，不随 Git 分发）。
 
-请先解释未旋转的地形参考盒、旋转车体的外接盒、车体自身 OBB 的区别。`Map::isInside(OBB)` 会连同外接盒的最低 z 一起检查，坡脚可能误判。先和我确定该用哪一层处理接地与越界，再指导我按以下位置动手。下面均为建议，未实施。
+报告列出的两个交付阻碍——“图形模块未跟踪/仓库交付不全”和“项目说明落后”——已由最终交付提交处理。原报告的非阻断建议中，本轮只修复 Raylib 主动 / 自动跳过记录与中途退出取消标记；其余按下文“已知限制”保留。
 
-1. 看 `include/Map.h:34–35` 和 `src/Map.cpp:165–185`。在现有 AABB 通行重载后讨论新增联合接口，保留旧入口。由定向车体判断障碍和旋转边界，由传统参考盒暂管地面高度及隧道净空。若直接复用整个旧 AABB 通行检查，障碍误报仍会拦车。
-2. 看 `src/Battle.cpp` 的 `resolveRound`。从 217–218 行取地面高度处追踪预测姿态，在 229–230 行 `getCollisionBoxAt` 与通行判断处核对两种盒。检查受阻恢复，以及 271–286 行成功推进和最终写回。保留 yaw，并核对离坡后角度恢复。
-3. 看 `src/Robot.cpp` 的 `tryMove`，从 153–155 行采样高度和 `sampleBox` 处检查同一地图判据。对照 `include/OBB.h`、`src/Terrain.cpp` 的 `getOrientationAt` 及 `Robot::updateOrientation`。
-4. 由我新建 `tests/battle_obb_map_test.cpp`。旧提案可用基础 Robot，起点 (2000,2000,0)，yaw 为 45°，目标 (2500,2000,0)，障碍范围 x=2750–2780、y=2250–2280、z=0–700。安排另一队存活且远离路径。预期未旋转盒误报、OBB 分离，能到 x=2500、回合到 2。还要检查真碰撞、旋转越界、坡角写回与受阻恢复，再回归车辆碰撞、边界、坡道、高地、隧道和行动状态。
+## 本轮交付改动（2026-12-25）
+
+- `visualization/Match.h`、`Match.cpp`：`submit()` 对主动跳过写 `Skipped (voluntary)`；`endSide()` 对余下就绪单位写 `Skipped (end of side)` 并立即 flush；新增 `cancel()`，仅在核心尚未判出结果时写一次取消标记（规划阶段记当前回合，回放阶段记正在回放的回合）。
+- `visualization/VisualizationApp.cpp`：`run()` 退出循环后调用 `match->cancel()`；已完赛不写。
+- 根 `README.md` 新增；`docs/ARCHITECTURE.md`、`HANDOVER.md`、`REQUIREMENTS.md`、`PROGRESS.md`、`DECISIONS.md`、`PROJECT_CONTEXT.md`、`TEACHING_CONTEXT.md`、`ROBOMASTER_RULES_REFERENCE.md`、`visualization/README.md` 按实际代码与验收报告更新；`docs/CHATGPT_CONTEXT.md` 由既有导出器重生成。
+- `docs/screenshots/` 纳入 7 张 2026-12-24 验收真实运行截图；`.gitignore` 补充排除临时日志/缓存等；`visualization/` 源码、资源与 `tests/raylib/` 两个独立验收程序纳入 Git。
+- 未修改 `include/`、`src/`、`tests/` 已有内容、既有测试断言、核心规则、机器人属性或地图布局；未删除已有文件；未推送、未改写历史。
+
+## 本轮定向验证（未重复全量审计）
+
+- 正式版 `build.ps1 Build` 成功、无警告；`rm_command.exe --demo` 退出码 0，`demo_records.txt` 含 `———— Battle Cancelled | Round: 1 | Phase: Blue planning ————`。
+- 独立记录测试通过：主动跳过仅记一次、重复提交无记录；结束本方只对余下就绪单位记自动跳过；蓝方规划 / 红方规划 / 回放阶段取消标记正确且仅一次；完整 40 回合完赛不写取消标记。
+- 独立 `visual_acceptance_test` 7 组全部通过；Check 构建的 `graphical_match` 1/1 通过（`verification_records.txt`：1 条主动跳过、484 条自动跳过、0 条取消，因三场均完赛）。
+- 本轮没有重跑 46 项核心测试与 `presented_frame_test`；核心代码、已有测试未改，2026-12-24 全量结果仍见进度文档。详细命令和日志在 `build/delivery-audit-20261225-121442/`（本地被忽略目录）。
+
+## 交付命令速查
+
+```powershell
+# 在 E:\Robomaster_first_project\project 执行
+.\visualization\build.ps1 Build -BuildDir build\raylib -OutDir build\raylib\run   # 正式图形版
+.\visualization\build.ps1 Core  -BuildDir build\console -OutDir build\console\run # 控制台 + 46 项测试
+.\visualization\build.ps1 Check -BuildDir build\check -OutDir build\check\run      # 47 项 CTest（可选，较慢）
+```
+
+手动运行 exe 前把 `C:\msys64\ucrt64\bin` 加入 `PATH`；详细环境、参数、操作表与截图见根 [README](../README.md)。
+
+## 已知限制与延期事项
+
+- 控制台 `src/main.cpp` 输入 EOF 中断时仅打印 `Input ended. Battle cancelled!`，不写取消标记；修复需改核心入口，不在本轮授权内，未做。
+- Raylib `F12` 与默认截图可能各存一张相同的 PNG；非阻断，未改。
+- 记录解析依赖核心精确文本；地图可视化只适配当前 4 障碍 / 2 补给区 / 5 地形布局，换图或改记录格式需同步修改 `visualization/Field.cpp`、`Match.cpp`。
+- 物理模型为刚性单点接地近似，无任意 yaw 贴坡、多点接地、连续碰撞检测、悬挂；无中途存档、联机、AI 对手、音效；未做长时间压力测试。
+- 图形版记录文件打不开时只在 stderr 报告并返回 1，桌面无错误对话框。
+- 可选的后续扩展（非交付必需）：核心提供公开的跳过/取消记录接口或只读地图集合接口，从 `src/` 修复控制台取消标记，统一 F12 截图。开始任何扩展前先读需求与验收报告，保持规则不变或由作者重新决策。
 <!-- context:end -->
 
-## 最近结果和之后的安排
+## 作者待办
 
-课堂上可以先让我用自己的话解释一个反例。车体斜着经过墙角时，包住车体的矩形已经盖到墙，车体本身可能仍与墙分离。再让我解释上坡时为什么中心点高度正确也不能证明四个底角都合法。两个问题都能讲清，再进入接口修改。
-
-32 个现有测试中 28 个重编运行通过。`battle_test`、`team_test` 仍用旧的按值加机器人的写法，前者另缺地图。`map_test`、`map_terrain_test` 把点当障碍盒传入。这四个均编译失败，未运行。`src/main.cpp:21` 缺第三个地图参数，另计失败。不要读取旧 exe 当作最新成果。
-
-联动后建议先恢复旧调用方和回合测试。再完成攻击距离、伤害与状态约束，基地、回合上限、补给、人工输入和对局记录。当前伤害由外部传正数，射程 getter 未参与校验，补给只有点，胜负只看全灭。根 CMake 入口失效，本地 Git 未跟踪源码和测试，别覆盖现场。
-
-我有 C 基础，正在学 C++。先解释设计和语法，示例给详细中文注释，头文件用 Header Guard，修改指到具体文件、函数和原语句。一次推进一个小模块。优先读 `TEACHING_CONTEXT.md`、`PROGRESS.md`、`REQUIREMENTS.md`，几何问题看 `ARCHITECTURE.md` 和 `DECISIONS.md`。若只上传一个文件，使用最新 `CHATGPT_CONTEXT.md`。
+1. `git remote -v` 核对远端后推送本地 `main` 到 GitHub（本会话不执行远程推送；若远端已有不相关历史，不强制推送）。
+2. 确认 GitHub 可见性与最新提交内容后，在群内发送仓库链接。
+3. 演示时由本人说明自己负责的核心逻辑与设计取舍（AI 辅助测试与 Raylib 可视化开发应如实说明）。

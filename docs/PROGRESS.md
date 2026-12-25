@@ -1,95 +1,71 @@
-# 开发进度与回归证据
+# 验收与回归证据
 
-本页记录 2026-12-16 的工作树。源码大部分未纳入 Git，单靠 HEAD 无法复现。下次更新保留本次结论的日期，并把导出区移到新证据上。
+本页记录最终交付状态。最后一次全量独立验收为 **2026-12-24**；**2026-12-25** 仅针对最终交付修改做了定向编译与回归，没有重复全面审计。核心 `include/`、`src/` 与已有测试自验收以来未修改。
 
 <!-- context:start -->
-## 最近一次核验　2026-12-16
+## 最终独立验收　2026-12-24
 
-使用 UCRT64 g++ 16.2.0，C++17，启用 assert。8 个非入口单元均编译成功，`Map` 有初始化顺序警告。`tests/` 共 32 项，**28 项编译和运行均为 0，4 项编译返回 1、未运行**。无运行失败。`src/main.cpp:21` 另计，构建返回 1，仍用双参数构造，未演示整局。
-
-- 通过的 28 项含旧交接列出的全部 15 项。本次实测 `map_obb_obstacle_test.cpp` 三组通过，`battle_obb_collision_test.cpp` 停在 (4930,3070,0)，`battle_map_boundary_test.cpp` 停在 x=300，`battle_ramp_movement_test.cpp` 到 z=250。坡道用例不验证 Battle 写回 pitch/roll。
-- 未运行的 `battle_test.cpp` 和 `team_test.cpp` 仍按值传机器人，前者还缺地图参数。`map_test.cpp` 和 `map_terrain_test.cpp` 将 Position 传给要求 AABB 的 `addObstacle`。攻击与胜负的旧断言没有本次运行证据。
-- `tests/battle_obb_map_test.cpp` 不存在，不在上述 32 项内。`tools/environment` 独立 CTest 另有 2 项通过，仅验证 C++ 与 Raylib 环境。根预设不可用。推荐在 project 下显式调用 `C:\msys64\ucrt64\bin\g++.exe`，用 8 个非 main 源文件分别链接单个测试。
-
-当前能验证三型阵容、机器人状态和移动碰撞，尚不能进行完整对战。`Robot::attack` 与 `Battle::submitAttack` 都接受调用方指定的正伤害，未检查距离。`Map` 仅存精确坐标补给点。现有终局只看存活情况。没有基地、到限裁决、补给行动、双方手动输入或保存对局记录。`main` 仍是自动选择目标的旧示例。
-
-建议地图联动后先恢复测试与主程序调用，再按任务书补攻击约束、基地与到限、补给、命令行操作和记录。全量回归及验收后再做图形界面。本地源码与测试尚未被 Git 跟踪，不能靠 HEAD 恢复。
+- 验收基准：提交 `824eb31b1f8c168bb52de2949f1cc465a38ea86a`（102 个跟踪文件逐一对照一致）。验收时工作树仅有 32 个 `visualization/` 文件与 2 个 `tests/raylib/` 文件未跟踪、未暂存；未改核心、配置或文档。报告原件：`D:\DSH_DATA\temp\rm-ray-accept-1224-172341\final-acceptance.log`、`final-results.csv`。
+- 环境：Windows、MSYS2 UCRT64 GCC 16.2.0、C++17、Raylib 6.2、Intel Iris Xe、OpenGL 3.3；`-Wall -Wextra -Wpedantic`，核心测试保留断言，三次构建与两个独立测试编译无警告。
+- 结果：**去重后 49/49 通过**。`Core` 构建 46/46 核心测试通过（无 Raylib 依赖）；`Check` 构建 47/47（同一批 46 项 + `graphical_match`，两组不能相加）；正式版 `Build` 成功，`rm_command.exe --demo` 180 帧退出 0，结束读数 60 FPS（仅代表该次短时测试）；另行编译的 `visual_acceptance_test` 与 `presented_frame_test` 均通过。报告结论：核心回归、能运行的图形交互、三维几何和完整对局结算通过。
+- 几何与数据一致性：独立程序 7 组用例全部通过。核对 38,801 个地面网格点、5 片地形逐毫米剖面、102 组 OBB 的 816 个角点、4 个障碍与 2 个补给区、102 个车身外廓；重装停在 675 mm 隧道口 x=4050，步兵通过 625 mm 隧道；坐标 `(x,y,z) → (x,z,-y)/1000`。相向移动回退到 x=5650/6350；7 轮互射同时阵亡且残骸占位；第 9 回合双方基地同毁判平；第 19 回合单方全灭而基地完整时红胜；移动入/出射程、延迟补给、同回合命中均与说明一致。
+- 完整对局：图形版三场分别在第 11 回合摧毁红方基地蓝胜、第 40 回合按机器人 HP 红胜、第 40 回合平局；控制台重放四场（10 回合基地、19 回合全灭、40 回合平局、40 回合到限）记录逐字节对齐；图形与控制台逐场对齐初始状态、91 个回合结束状态与 62 条指令及结算事件（保留重复次数，提交顺序可不同）。
+- 交互与显示：前台可见窗口六场景（初始、旋转、调试/顶盖、红方、结算后、战报）各 3600 个采样点全部落在当前前台窗口，客户区与桌面图像一致；正式版经 Windows 消息驱动核对了选机、确认、跳过、取消、回合交接、攻击、补给、战报、相机、顶盖、调试线框与截图；控制台版 EOF 安全退出 0。主要检查图位于报告目录 `combined/arena-720.png`、`ramp-debug.png`、`tunnel-roof.png`、`tunnel.png`、`events.png`、`victory.png` 等，仓库 `docs/screenshots/` 收录其中 7 张。
+- 验收列出的交付阻碍：① 图形源码、测试与资源未跟踪，需由作者纳入 Git 后从干净环境重建再发布；② `docs/ARCHITECTURE.md`、`docs/HANDOVER.md` 与 `visualization/README.md` 仍含旧版描述、规则说明不全。两项在本轮交付中处理。
+- 验收非阻断项：Raylib 跳过无独立记录（本轮修复）；窗口退出无取消标记（本轮在 Raylib 修复，控制台入口仍缺）；F12 自定义截图与 Raylib 默认截图同时触发产生两张相同 PNG（保留）；核心记录回合数字与标签连写、可视化按精确文本解析（保留并注明）；地图可视化只适配固定 4/2/5 布局（保留并注明）；记录文件打开失败只在 stderr 提示（保留并注明）。
 <!-- context:end -->
 
-本次测试的源码指纹包含 `include/`、`src/`、`tests/` 的路径和文件内容。导出器会在变更后提醒，禁止只改指纹冒充复测。
+## 本次交付修改与定向验证　2026-12-25
 
-<!-- tested-sha256: 5f40430db06d93efe19aee331a1a2219fb9cf19e565d3b92d20c8c6d0f1d2866 -->
+### 基线
 
-## 当前断点与模块证据
+- 修改前 `HEAD = 824eb31b1f8c168bb52de2949f1cc465a38ea86a`，`git status --short` 仅 `?? tests/raylib/`、`?? visualization/`（34 个未跟踪文件）。
+- 已记录 `include/`、`src/` 共 30 个核心文件的 SHA-256 基线（保存在被忽略的 `build/delivery-audit-20261225-121442/baseline.txt`）。提交前复核全部一致，核心零改动。
 
-| 模块 | 已证实的进展 | 未验证或缺口 |
+### 代码修改
+
+- `visualization/Match.h` / `Match.cpp`：新增 `robotLabel()`、`note()`、`cancel()`、`cancelled`。`submit()` 在主动跳过成功后写 `Round: N<标签> Skipped (voluntary)` 且只写一次；`endSide()` 仅对余下 `ready()` 单位写 `Skipped (end of side)` 并立即 flush；`cancel()` 仅在核心 `isBattleOver()` 为 false 且未写过时，追加 `———— Battle Cancelled | Round: N | Phase: Blue planning/Red planning/Replay ————`。回放阶段写 `report.number`（正在回放的回合），规划阶段写 `battle.getRoundNumber()`。
+- `visualization/VisualizationApp.cpp`：`run()` 在窗口循环结束后调用 `match->cancel()`；核心已结束或已写过时不输出。
+- 未修改 `include/`、`src/`、原有测试断言、构建脚本、CMake 配置、规则、数值或地图布局。
+
+### 实际执行的定向验证
+
+| 项目 | 命令（在仓库根，项目内 `build\` 目录） | 结果 |
 |---|---|---|
-| Robot 与派生类 | 状态、扣血、恢复、弹药、即时攻击、移动和多态参数有测试 | 攻击距离与机型伤害未强制，`heal` 从 0 恢复是否允许待定 |
-| Team | 3 对 3 的三型阵容、虚函数分派通过 | 旧索引、const 和异常用例编译失败，未限制最小阵容 |
-| 几何和 Terrain | AABB、OBB、SAT、坡角、斜坡和隧道若干场景通过 | 任意 yaw、坡脚、跨台阶、细小障碍连续运动未覆盖 |
-| Map | 障碍盒、补给点互斥、OBB 独立查询通过 | 区域补给规则缺失，两个点障碍旧测试失效 |
-| Battle 移动 | 同步预测、车辆间 OBB、AABB 地图阻挡、移动后重置和回合递增通过 | 无 OBB+AABB 联合通行，坡角没有随步更新，缺 `battle_obb_map_test.cpp` |
-| Battle 攻击与终局 | 代码有扣弹、队列扣血、按全灭判胜负和双灭平局 | 旧 `battle_test` 不可执行，无基地、上限或到限判定，不能声称整轮战斗已验证 |
-| 实局与交付 | `main` 有双方各三型、自动选目标及状态打印的旧示例 | 无法构建，出生坐标仍是个位数，按 mm 解释会重叠且车身越界。缺人工操作、完整场景和对局文件 |
-| 可视化 | 独立立方体检查通过 | 业务无 Raylib 接入，留作后续阶段 |
+| 正式版编译 | `.\visualization\build.ps1 Build -BuildDir build\delivery-verify\release -OutDir build\delivery-verify\out` | 退出 0；26 个编译/链接步骤全部成功，无警告；日志 `build\delivery-audit-20261225-121442\release-build.log` |
+| 记录行为定向测试 | UCRT64 `g++ -std=c++17 -g -Wall -Wextra -Wpedantic -I include -I visualization record_behavior_test.cpp visualization\Match.cpp librm_core.a`，随后运行 | 编译退出 0，无警告；运行输出 `PASS record behavior: voluntary skip, end-of-side skip, cancel in Blue/Red/Replay, finished no-op`。覆盖：主动跳过仅一行、重复跳过被拒且无新记录；Blue 自动跳过只记 Blue#2/#3；Replay 取消记 Round 1；Blue/Red 规划取消记 Round 1 且仅一次；40 个空回合打完为 Draw 且 `cancel()` 不追加。测试源码与日志在同一 `build\delivery-audit-20261225-121442\`（被忽略） |
+| 正式版真实退出 | `Start-Process -Wait` 等待 `rm_command.exe --demo`（工作目录 `build\delivery-verify\demo-out`） | 退出码 0；`demo_records.txt` 末尾为 `———— Battle Cancelled | Round: 1 | Phase: Blue planning ————`，取消标记计数 1 |
+| 图形自检 | `Check` 配置（`-DRM_GRAPHICS=ON -DRM_CHECK=ON`）后仅构建 `rm_command`，运行 `ctest -R "^graphical_match$"` | 1/1 通过，6.08 秒；`verification_records.txt` 三场共 1 条 `Skipped (voluntary)`、484 条 `Skipped (end of side)`、0 条取消（三场均打到终局）；日志 `graphical-match-test.log` |
+| 独立图形验收 | 按验收报告同一组对象与参数重新编译 `tests/raylib/visual_acceptance_test.cpp` 并运行（链接本次修改后的 `Match.cpp.obj`、`Field/EffectsRenderer/InputController/CameraController` 对象与 `librm_core.a`、`-lraylib`） | 编译退出 0，7 组全部 PASS：几何、控制器/跳过、非法指令、碰撞与全灭、补给与射程、基地同毁、单方全灭。日志 `independent-compile.log`、`independent-run.log` |
 
-## 旧交接与本次逐项对照
+本轮**没有**重跑 46 项核心回归与 `presented_frame_test`：核心与既有测试未改，2026-12-24 全量结果见上节。`tests/raylib/` 两个独立程序按验收报告单独编译，不进入根 `CMakeLists.txt`。
 
-历史列仅来自 2026-12-16 交接 §4 的终端回传。右列为本次从源文件重新编译、运行取得的数据。所有表内文件在 `tests/` 下。通过只代表用例内的断言和输出。
+本次定向验证的源码/测试指纹（`include/`、`src/`、`tests/`，共 78 个 C++ 文件）与 2026-12-24 验收时一致；可视化源码不在该指纹内。导出器据此仅提示“未运行测试”，本次交付的验证范围以本节表格为准。
 
-| 测试 | 历史回传 | 本次构建 / 运行及关键结果 |
+<!-- tested-sha256: d2a51b6b19f59547517cd31fca9353209a20dcf779a59c799405ddb0057661d0 -->
+
+## 现有测试与证据索引
+
+| 范围 | 说明 | 最近结果 |
 |---|---|---|
-| `battle_movement_test.cpp` | PASS | 0 / 0，1050、7050 的预测及静止 4000，回合 2 |
-| `battle_robot_collision_test.cpp` | PASS | 0 / 0，x=2700、3300，第三台 2000 |
-| `battle_static_robot_collision_test.cpp` | PASS | 0 / 0，2900 与 3500 |
-| `battle_diagonal_collision_test.cpp` | PASS | 0 / 0，(2175,2175) 与 (2825,2175) |
-| `battle_map_obstacle_test.cpp` | PASS | 0 / 0，墙前 x=2200 |
-| `battle_map_boundary_test.cpp` | PASS | 0 / 0，边界 x=300 |
-| `battle_ramp_movement_test.cpp` | PASS | 0 / 0，(2500,2000,250) |
-| `battle_highland_movement_test.cpp` | PASS | 0 / 0，(2000,2000,500) |
-| `battle_tunnel_movement_test.cpp` | PASS | 0 / 0，安全 x=2000、低隧道 1700 |
-| `battle_robot_type_tunnel_test.cpp` | PASS | 0 / 0，步兵 2000、重装 1550 |
-| `terrain_ramp_orientation_test.cpp` | PASS | 0 / 0，X 坡 pitch 与 Y 坡 roll 各 26.5651° |
-| `robot_obb_test.cpp` | PASS | 0 / 0，排除外接盒误报，检出真实重叠 |
-| `battle_obb_collision_test.cpp` | PASS | 0 / 0，蓝方 (4930,3070,0)，最终不重叠 |
-| `terrain_obb_collision_test.cpp` | PASS | 0 / 0，X 坡、Y 坡、坡平交接、不同倾斜共四组 |
-| `map_obb_obstacle_test.cpp` | 最后确认 PASS | 0 / 0，假碰撞、真碰撞、越界。仅链接 Map、Terrain 再跑亦为 0 / 0 |
+| 46 项核心测试 | `tests/*.cpp`，各自独立 `main`，断言保留；`Core` 构建运行 | 2026-12-24 全部通过 |
+| 图形自检 `graphical_match` | `Check` 构建的 `rm_command --verify`，`visualization/tests/VisualCheck.cpp` 经正式控制器热区/射线跑三场并生成 21 张检查图 | 2026-12-24 通过；2026-12-25 修改后定向复跑通过 |
+| `tests/raylib/visual_acceptance_test.cpp` | 独立链接图形对象 + `rm_core` + Raylib 的 7 组隐藏窗口验收 | 2026-12-24 通过；2026-12-25 修改后定向复跑 7/7 通过 |
+| `tests/raylib/presented_frame_test.cpp` | 可见窗口交换后读取 `GL_FRONT`，验证真实呈现与固定色对照 | 2026-12-24 通过；本轮未改显示代码，未复跑 |
+| 控制台四场与图形三场 | 见上节完整对局 | 2026-12-24 逐场对齐通过 |
+| 本轮记录定向测试 | 见本节表格 | 2026-12-25 通过 |
 
-以下 13 项未列入旧文 §4，本次各项均为构建 0 / 运行 0。
+## 已知限制（当前）
 
-| 主题 | 本次通过的文件 |
-|---|---|
-| AABB 与障碍 | `aabb_overlap_test.cpp`、`aabb_test.cpp`、`map_obstacle_collision_test.cpp` |
-| 机型参数 | `heavy_robot_test.cpp`、`infantry_robot_test.cpp`、`sentry_robot_test.cpp` |
-| 移动和车身 | `path_collision_test.cpp`、`robot_body_obstacle_test.cpp`、`robot_collision_box_test.cpp`、`robot_movement_test.cpp` |
-| 状态、阵容、地形 | `robot_test.cpp`、`team_roster_test.cpp`、`terrain_test.cpp` |
+1. 控制台 `src/main.cpp` 输入 EOF 中断只打印 `Input ended. Battle cancelled!`，不写取消标记；需改核心入口，不在本轮授权范围，保留。
+2. `F12` 可能同时产生自定义 `rm-<毫秒>.png` 与 Raylib 默认 `screenshotNNN.png` 两张内容相同的截图，未在本轮修改。
+3. 可视化按核心记录精确文本解析命中/落空/补给；核心格式改变需同步修改 `Match::readEvents`。
+4. `visualization/Field.cpp` 只适配当前 4 障碍 / 2 补给区 / 5 地形布局，数量不符时抛异常；换图需更新可视化或核心提供只读集合接口。
+5. 物理模型为刚性单点接地近似；无任意 yaw 贴坡、多点接地、连续碰撞检测、悬挂；无中途存档、联机、AI 对手、音效；未做长时间压力测试。
+6. 图形版记录文件打不开时只在窗口创建前写 `stderr` 并返回 1，桌面无错误提示对话框。
 
-### 编译失败，均未运行
+## 交付后仍需作者完成
 
-| 文件与首个相关行 | 构建退出码 | 诊断与影响 |
-|---|---:|---|
-| `tests/battle_test.cpp:15,18` | 1 | `Robot` 无法转换成 `std::unique_ptr<Robot>`，且 `Battle(Team&,Team&)` 缺 `Map&`。多回合、空弹、互毁与胜负断言都未执行。 |
-| `tests/team_test.cpp:11` | 1 | 同样向 `addRobot` 传 `Robot`，未进入断言。 |
-| `tests/map_test.cpp:26` | 1 | `addObstacle` 需要 `const AABB&`，实参仍为 `Position`。 |
-| `tests/map_terrain_test.cpp:25` | 1 | 同一处接口变化，点与地形组合用例未执行。 |
-| `src/main.cpp:21`（单独统计） | 1 | `include/Battle.h:41` 要求两队和地图，调用只提供两队。 |
-
-这些失败发生在编译阶段。没有通过改断言、改实现、定义 NDEBUG 或执行旧 `build/*.exe` 来绕过。部分测试直接在 `assert` 内提交行动或添加地形，禁用断言还会跳过这些操作。
-
-## 复现与工程状态
-
-- 本轮工作目录 `E:\Robomaster_first_project\project`。用 `-std=c++17 -g -Wall -Wextra -Wpedantic -I include`，分别 `-c` 编译 8 个非入口 `src/*.cpp`，每个测试和 `main` 分别与这 8 个新对象链接。测试超时 12 秒，无超时。`include/Map.h:12–13` 声明顺序与 `src/Map.cpp:24–25` 初始化列表相反，出现 `-Wreorder`。具体命令见 [AGENTS](../AGENTS.md)。
-- 原始证据在本机 `D:\DSH_DATA\codex-bridge\runs\rm-ctx-20261216-202222\`。`results.json` 含逐项退出码，`*-build.stderr` 为诊断，`*-run.stdout` 为原始输出，`*.log` 含命令或环境日志，`sha256.json` 记录 53 个输入文件。构建产物在 `D:\DSH_DATA\temp\rm-ctx-20261216-202222\`，不依赖它们再导出。
-- `cmake --list-presets -S project`（由上级执行）退出 1，缺根 `CMakePresets.json`。`tools/environment.ps1` 仍在根目录找预设。显式选 `-S environment -DROBOMASTER_WITH_RAYLIB=OFF` 生成退出 1，找不到其相对路径下的 `tools/environment/console_check.cpp`。
-- 独立 `cmake -S tools/environment -B <D盘新目录> -G Ninja -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64`（指定同套 gcc/g++）配置、构建和 `ctest --test-dir <同目录> -V` 分别退出 0、0、0。`cpp_runtime`、`raylib_3d_render` 通过，后者隐藏窗口渲染 10 帧、红色像素采样 5812。与旧环境文档的历史验证分开记录。
-- 审计前本地 `main` 仅有 `70dce88`（2026-11-15 Initial project structure），只跟踪根 `.gitignore` 和空 `CMakeLists.txt`，均已在工作树删除且未暂存。`.vscode/`、`build/`、`environment/`、`include/`、`src/`、`tests/`、`tools/` 共 202 个文件未跟踪。仅复制 HEAD 会丢失当前实现。
-- 本地已有 GitHub 远端配置。本地缓存的 `origin/main` 是 `f0b00b6`（上传任务书与手册），此前 `f48d846` 仅 README，均为 2026-11-14。`git merge-base main origin/main` 退出 1，当前本地历史找不到共同祖先，左右独有提交数 1 和 2。未联网刷新，也无法证明最新发布状态。先由作者确认如何保留双方历史和排除 build，不能直接覆盖任一侧。本次未还原、暂存、提交、合并或推送。
-
-## 下一轮优先级建议
-
-1. **P0 第一个小步**。先按 [交接](HANDOVER.md) 把地图 OBB 联动及坡角传播作为一个教学单元。历史提案尚未落地。边界、坡度、隧道、回合的移动用例已获基线。需先讨论倾斜盒的 z 下界。
-2. **P0 恢复可验证入口**。建议作者将 4 个旧测试和 `main` 的调用方迁移前移到对应规则开发之前，保留各用例原意。处理实际出生点与地图配置。优先恢复 `battle_test` 对回合和终局的验证能力。
-3. **P0 完成硬约束**。攻击范围、可信伤害、行动额度、补给条件或代价、基地及其受损、到限和终局。同步确定冲突规则。把人工控制双方、战况与反馈、非法输入恢复、生成并保存四类记录纳入完整 CLI。建议先定记录字段，再逐个接入结算点，依据为二.2–4、三。
-4. **P1**。各步小范围回归，收尾跑全量测试、修复缺陷、演示前冻结规则，逐条对照要求和实局日志，确认 Git 交付方式。**P2**。多点接地、任意 yaw 贴坡、CCD。**独立后续阶段**。Raylib 模型、交互及战况展示。基础命令行交互是必做，不能等图形阶段。
-
-[需求矩阵](REQUIREMENTS.md) 已对四节 71 个条目逐项标注。当前最集中的缺口是 R4-01 至 R4-09 的终局与持久化。S 组需要独立的发布确认。以上为建议，未替作者批准规则变更。
+1. 核对远端后推送本地 `main` 到 GitHub（未执行、未强推、未改写历史）。
+2. 在 GitHub 确认提交内容与可见性，随后在群内发送仓库链接。
+3. 演示时由本人说明负责的核心设计与规则；AI 辅助测试与 Raylib 可视化开发如实标注。

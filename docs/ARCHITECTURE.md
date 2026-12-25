@@ -1,102 +1,186 @@
 # 当前架构与一回合的数据流
 
-以 2026-12-16 工作树为准。下图描述现有类型与运行中的测试。`src/main.cpp:21` 沿用旧构造函数，尚不能把它当作可执行入口。基地、交互输入、补给指令和对局记录没有对应实现。
+以 2026-12-25 交付工作树与 2026-12-24 最终独立验收为准。核心业务在 `include/`、`src/`；Raylib 三维前端是独立的 `visualization/`，只读取核心公开接口与记录流，不复制、不绕过规则。
+
+## 分层总览
+
+```mermaid
+flowchart LR
+    subgraph Core["核心业务（include/ + src/）"]
+        R["Robot / HeavyRobot / InfantryRobot / SentryRobot"]
+        T["Team（unique_ptr&lt;Robot&gt; + Base）"]
+        M["Map / Terrain / SupplyZone / AABB / OBB"]
+        B["Battle（提交、结算、裁决、记录）"]
+        B --> R
+        B --> T
+        B --> M
+        T --> R
+        R --> M
+    end
+    subgraph CLI["控制台入口"]
+        CM["src/main.cpp"] --> CU["ConsoleUI.cpp"]
+        CU --> B
+    end
+    subgraph GUI["Raylib 前端（visualization/）"]
+        VM["Match：包装 Battle，缓冲并解析记录"]
+        IN["InputController / CameraController"]
+        FX["EffectsRenderer：回放与特效"]
+        RD["Field / SceneRenderer / RobotRenderer / BattleHUD / assets"]
+        VM --> B
+        IN --> VM
+        FX --> VM
+        RD --> VM
+    end
+```
+
+- 核心只依赖 C++17 标准库；Raylib 仅用于展示层。
+- 控制台与图形版共用 `Battle`、`Map`、`Team`、机器人派生类等全部业务对象。`visualization/CMakeLists.txt` 直接把 `src/` 中除 `main.cpp` 外的实现编为 `rm_core`；`src/main.cpp` 与 `ConsoleUI.cpp` 只在 `RM_CHECK=ON` 时构成 `rm_console`。
+- 地图由 `setupBattlefield(Map&)` 统一构建，两个入口使用同一份布局与初始阵容。
 
 ## 对象关系与生命周期
 
 ```mermaid
 classDiagram
+    class Robot
     Robot <|-- HeavyRobot
     Robot <|-- InfantryRobot
     Robot <|-- SentryRobot
-    Team "1" *-- "0..*" Robot : unique_ptr
+    Team "1" *-- "0..*" Robot : vector~unique_ptr~
+    Team "1" *-- "1" Base
     Battle --> "2" Team : borrows
     Battle --> "1" Map : borrows
-    Battle *-- "0..*" MoveOrder : waitingMoves
-    Battle *-- "0..*" AttackOrder : waitingAttacks
-    MoveOrder --> Robot : robot
-    AttackOrder --> Robot : attacker and target
+    Battle *-- "0..*" MoveOrder
+    Battle *-- "0..*" AttackOrder
+    Battle *-- "0..*" BaseAttackOrder
+    Battle *-- "0..*" SupplyOrder
+    MoveOrder --> Robot
+    AttackOrder --> Robot
+    BaseAttackOrder --> Robot
+    BaseAttackOrder --> Base
+    SupplyOrder --> Robot
     Map *-- Terrain
     Terrain *-- "0..*" TerrainRegion
     Map *-- "0..*" AABB : obstacles
-    Map *-- "0..*" Position : supplyZones
+    Map *-- "0..*" SupplyZone
     Robot *-- Position
     Robot *-- RobotOrientation
-    Robot ..> AABB : builds
-    Robot ..> OBB : builds
-    OBB ..> AABB : enclosing box
+    Robot ..> AABB
+    Robot ..> OBB
 ```
 
-- `Team` 通过 `std::vector<std::unique_ptr<Robot>>` 独占机器人。`addRobot` 忽略空指针并转移所有权。`getRobot` 有可写和 const 引用版本，用 `at` 检查索引，越界会抛 `std::out_of_range`。`Robot` 可直接实例化，析构为虚函数。
-- `Battle(Team& blue, Team& red, Map& map)` 借用对象，初始第 1 回合、未结束。调用者必须保证三个对象活得更久。订单存 `Robot*`，不拥有对象。vector 扩容会移动智能指针，堆上的 Robot 地址保持不变。若将来移除机器人，应先处理尚未结算的指针。
-- `MoveOrder` 存对象和目标，`AttackOrder` 存攻击者、目标和传入的伤害。`MoveSimulationState` 是 `resolveRound` 内临时向量的元素，含当前、目标、预测位置，当前和预测姿态，以及 `hasMoveOrder/stopped/finished`。停止表示本次不能再前进，到达表示已走完目标路径。
-- `Map` 按值持有 `Terrain`、障碍盒和补给点。`getTerrain` 提供可变和只读引用。`addObstacle` 验证尺寸、范围、重叠、补给点冲突，`addSupplyZone` 检查范围、重复、障碍。`isSupplyZone` 要求 x、y、z 完全相同。
+- `Team` 用 `std::vector<std::unique_ptr<Robot>>` 独占多态机器人，`addRobot` 忽略空指针并转移所有权；`getRobot` 的 const / 非 const 重载返回引用，索引用 `at`，越界抛 `std::out_of_range`。`Team` 同时按值持有 `Base`。
+- `Battle(Team& blue, Team& red, Map& map, int maxRounds = 40)` 借用两队与地图，调用者保证它们比 `Battle` 存活更久。订单保存 `Robot*`，不拥有对象。`visualization::Match` 中 `field`、`blue`、`red` 先声明，`battle` 后声明，因此析构顺序安全；重开一局时整组替换 `Match`，不保留旧车指针。
+- `Robot` 可直接实例化，析构为虚函数；三个派生类覆写 `getRobotType`、`getAttackDamage`、`getMoveRange`、`getAttackRange`、`getRobotLength/Width/Height`。`Team` 的容器与 `Battle` 只通过 `Robot&` / `const Robot&` 访问，所有机型差异都经虚函数分派进入业务。
+- `MoveSimulationState` 是 `Battle::resolveRound` 内的临时结构，含当前 / 目标 / 预测位置、当前 / 预测姿态、`hasMoveOrder`、`stopped`、`finished`。
 
 ## Robot 的状态与多态
 
-以下来自 `src/Robot.cpp:204–230`、三个派生类的构造函数和覆写方法。碰撞尺寸由 `robot_collision_box_test` 核对。移动上限按 `getMoveRange() × 1000 mm` 计算。射程只列 getter 原值，尚无生效单位。
-
-| 类 | HP / Ammo 初值 | 伤害 getter | 移动上限 mm | 射程 getter | 长 × 宽 × 高 mm |
+| 类 | HP / 弹药初值 | 伤害 | 移动上限 | 射程 | 长 × 宽 × 高（mm） |
 |---|---|---:|---:|---:|---|
-| Robot | 构造传入 | 20 | 1000 | 1 | 600 × 600 × 500 |
-| HeavyRobot | 180 / 10 | 40 | 1000 | 3 | 900 × 800 × 700 |
-| InfantryRobot | 140 / 20 | 20 | 2000 | 3 | 700 × 600 × 600 |
-| SentryRobot | 150 / 24 | 15 | 1000 | 5 | 800 × 800 × 650 |
+| `Robot`（基类默认） | 构造传入 | 20 | 1000 mm | 1 m | 600 × 600 × 500 |
+| `HeavyRobot` | 180 / 10 | 40 | 1000 mm | 3 m | 900 × 800 × 700 |
+| `InfantryRobot` | 140 / 20 | 20 | 2000 mm | 3 m | 700 × 600 × 600 |
+| `SentryRobot` | 150 / 24 | 15 | 1000 mm | 5 m | 800 × 800 × 650 |
 
-`markActed` 只让存活且 Ready 的机器人进入 Acted。`resetActionState` 只重置存活者。`takeDamage` 将 HP 下限截至 0，`heal` 允许从 0 恢复、一般正值加到上限为止。`consumeAmmo` 拒绝非正数量和余额不足。构造函数直接采用传入的上限值。`moveTo`、`setOrientation` 和状态重置不检查对战规则，界面若直接调用会绕过提交流程。
+- 坐标：`Position` 三个 `int`，单位 mm；机器人 `position` 是底面中心，`z` 等于所在地面高度。`RobotOrientation` 为三个 `double`（弧度）：`yaw` 绕 z，`pitch` 绕局部 y，`roll` 绕局部 x。
+- `ActionState` 只有 `Ready` / `Acted`。`markActed()` 仅当存活且 `Ready` 时转为 `Acted`；`resetActionState()` 只重置存活者；阵亡者保持原状态但所有提交接口都会因 `hp <= 0` 拒绝。
+- `takeDamage` 忽略非正伤害并把 HP 下限截至 0；`heal` 忽略非正量且不允许从 0 恢复，结果不超过上限；`consumeAmmo` 拒绝非正数或余额不足；`restoreAmmo` 忽略非正量且结果为 0 的机器人不恢复，不超过上限。`moveTo`、`setOrientation`、`updateOrientation` 是底层操作，不检查回合规则；实际对局由 `Battle` 的结算写回。
+- 独立方法 `Robot::tryMove`、`Robot::attack` 保留给单元测试与教学，分别实现了“整次采样全部合法才移动、否则整次失败”和即时攻击；正式控制台与图形对局只调用 `Battle::submit*` + `resolveRound`。
 
-## 统一结算的实际顺序
+## 三维几何、碰撞与地形
+
+- `AABB`：轴对齐包围盒；`isAABBOverlap` 要求 x、y、z 三轴严格重叠，贴面不算。
+- `makeOBB(position, length, width, height, orientation)`：按 `Rz(yaw) · Ry(-pitch) · Rx(roll)` 计算旋转矩阵，三列是局部轴；中心在底面中心沿局部 z 方向偏移半高；半尺寸为长宽高的一半。`Robot::getCollisionBoxAt` 是未旋转的轴对齐参考盒（从底面到车高）；`Robot::getCollisionOBBAt` 是定向车体盒。
+- `isOBBOverlap`：先用两者的外接 AABB（下取整最小、上取整最大）快速排除，再检查 15 条分离轴：A/B 各 3 条局部轴与 9 条叉乘轴。绝对旋转矩阵加 `1e-8`，只要存在一条分离轴就无碰撞；否则视为重叠。
+- 地图障碍：存储为静态 `AABB`，`Map::isObstacle(const OBB&)` 通过 `makeObstacleOBB` 转成轴对齐 OBB 后做 SAT；`Map::isObstacle(const AABB&)` 直接用 AABB。
+- `Map::canRobotStandAt(const OBB& robotBox, const AABB& terrainBox)` 是移动使用的联合判据：
+  1. `getAABBFromOBB(robotBox)` 的 `x/y` 范围必须在场地内；
+  2. 未旋转的 `terrainBox` 必须有效且 `minZ ≥ 0`；
+  3. 定向车体 OBB 不得与障碍 OBB 重叠（SAT）；
+  4. `terrainBox` 必须通过 `Terrain::canStandAt(const AABB&)`（底面中心地面高度、隧道净空、任何与隧道 XY 重叠的参考盒顶部不得穿出顶盖）。
+- `Terrain` 保存互不重叠的 `TerrainRegion`（闭合 XY 区间，共边也不允许重叠）。`getSurfaceHeight` 对 Ground / Highland / Tunnel 返回固定高度，对 Ramp 沿指定轴整数线性插值；未覆盖区域高度 0。`getOrientationAt` 对 X 方向坡道返回 `pitch = atan2(高差, 水平长度)`，对 Y 方向坡道返回 `roll`；非坡道返回零。`canStandAt(Position, height)` 要求位置 z 等于地面高度，并对包含该点的隧道检查 `z + robotHeight ≤ ceilingHeight`。
+- 当前 `setupBattlefield` 布局：4 个 500 × 400 × 700 mm 障碍、2 个队伍补给区、5 片地形（X 方向上升坡道、高台、X 方向下降坡道、两条净空不同的隧道），具体坐标见根 [README](../README.md#三维地图)。
+
+## 一回合的数据流
 
 ```mermaid
 flowchart TD
-    C["双方多次调用提交接口"] --> M["submitMove 验证并标记 Acted"]
-    C --> A["submitAttack 验证并标记 Acted"]
-    M --> Q["waitingMoves"]
-    A --> B{"扣 1 弹成功"}
-    B -->|否| X["恢复 Ready 并拒绝"]
-    B -->|是| T["waitingAttacks"]
-    Q --> S["resolveRound 建立全员临时状态并取走移动订单"]
-    S --> N["预测下一步 XY 和地面 z，沿用原姿态"]
-    N --> L["地图 AABB 通行检查，失败则停"]
-    L --> P["逐对 OBB 检查，统一撤销碰撞步"]
-    P --> U["推进其余机器人的临时位置"]
-    U --> H{"仍有移动未结束"}
-    H -->|是| N
-    H -->|否| W["写回移动者位置和当前姿态"]
-    W --> D["遍历待结算攻击并扣 HP，清空队列"]
-    T --> D
-    D --> E{"任一队无存活者"}
-    E -->|是| F["标记结束并返回"]
-    E -->|否| R["重置存活者行动状态，回合加一"]
+    S["回合开始：存活者 Ready"] --> R0["蓝方逐台提交"]
+    R0 -->|成功| Q["订单队列：waitingMoves / waitingAttacks / waitingBaseAttacks / waitingSupplies"]
+    R0 --> R1["蓝方结束本方"]
+    R1 --> R2["红方逐台提交"]
+    R2 --> R3["红方结束本方：界面关闭提交入口"]
+    R3 --> RS["Battle::resolveRound()"]
+    RS --> ST["建立全员 MoveSimulationState，匹配取走 waitingMoves"]
+    ST --> STEP["预测下一步 XY；剩余 ≤ 50 mm 直接到目标"]
+    STEP --> Z["按地形求 z 与新 pitch/roll，保留 yaw"]
+    Z --> MAP["地图检查：边界 + OBB 障碍 SAT + 地形参考盒"]
+    MAP -->|失败| STOP["stopped=true，保留上一位置"]
+    MAP -->|通过| PAIR["两两检查机器人 OBB（含静止/残骸）"]
+    PAIR -->|重叠| ROLL["移动方回退本步并永久停止"]
+    PAIR -->|无重叠| ADV["推进未停止的移动者临时位置"]
+    ADV --> MORE{"还有未完成移动？"}
+    MORE -->|是| STEP
+    MORE -->|否| WRITE["写回移动位置与姿态；记录 Moved to"]
+    WRITE --> SUP["结算补给：存活且仍在己方补给区 → +30 HP、+5 弹，封顶"]
+    SUP --> ATK["按队列结算机器人攻击：射程在移动后判定，命中扣血"]
+    ATK --> BATK["按队列结算基地攻击"]
+    BATK --> RES["determineBattleResult()"]
+    RES --> LOG["recordState(\"Round End\")；终局写 Battle Result"]
+    LOG -->|未终局| NEXT["重置存活者行动状态，回合号 +1"]
+    NEXT --> S
+    LOG -->|已终局| OVER["结束：不再重置、不再加回合"]
 ```
 
-图中队列是数据依赖。双方通过同一接口依次提交，由调用方显式触发结算，不要求每台都有订单，也没有线程同步机制。已结束时提交被拒，`resolveRound` 直接返回。
+### 提交流程
 
-1. **提交移动**。`src/Battle.cpp:15–79` 检查存活、归属、Ready、重复订单、目标中心 XY、非零位移和水平欧氏距离。目标 z 不参与距离，完整车身与路径留到结算。成功即占用行动，即使后来受阻。
-2. **提交攻击**。`81–145` 拒绝自身、死亡、非正伤害、非对手或已行动。成功时扣 1 弹并入队。没有距离校验，未按派生类锁定伤害。`src/Robot.cpp:170–202` 的 `attack` 立即扣弹扣血，不检查阵营，同样未校验距离或限制正伤害来源。
-3. **预测移动**。`147–219` 先蓝后红收集全员，含静止者和零血量者，匹配订单并清空移动队列。每步按剩余方向取标称 50 mm，两轴分别 `lround`，末步直接到目标。地面 z 随位置更新。`nextOrientation` 从当前姿态复制，仅再次赋 yaw，没有按新位置调用 `getOrientationAt`。
-4. **筛选与写回**。`220–289` 先用未旋转的 `getCollisionBoxAt` 做地图检查。再遍历至少一方在移动的对象对，按预测位置与姿态生成 OBB，先标记再统一停止碰撞的移动者。失败时恢复本步位置和姿态。成功分支只推进 `currentPosition`，没有令 `currentOrientation` 跟随新坡度。最后 `moveTo` 和 `setOrientation` 写回。回退后未对其他对象重新检查，多车紧跟需要回归。
-5. **伤害与终局**。`291–325、337–366` 逐条向目标应用已提交伤害，未复查攻击者存活或距离。先被扣至零的攻击者仍能贡献已排队的伤害。任一队无人存活即结束，跳过重置和加一。双方全灭返回 Draw，单边存活返回对应胜方。无基地判定和回合上限。
-
-## 两条移动入口的边界
-
-| 检查点 | `Battle::submitMove → resolveRound` | `Robot::tryMove`（`src/Robot.cpp:106–168`） |
+| 提交接口（`src/Battle.cpp`） | 主要检查 | 成功后动作 |
 |---|---|---|
-| 路径 | 全员按剩余距离逐步推进，检查机器人对 | 单机从起点均分为 `max(2, ceil(distance/50))` 段，不检查他机 |
-| 地图 | `Battle.cpp:229–230`，预测位置的 AABB | `Robot.cpp:153–155`，采样位置的 AABB |
-| 受阻 | 保留前进到的最后安全点，本轮行动已用 | 整次返回 false，位置、行动状态不变 |
-| 姿态 | 用旧姿态做预测与写回 | 完成后 `updateOrientation` 取地形角并保留 yaw |
+| `submitMove(robot, target, message)` | 未结束、存活、属于本场、`Ready`、未提交移动、目标在地图内（z 视作 0）、目标与当前位置不同、水平距离 ≤ `getMoveRange()×1000` mm | `markActed`，`waitingMoves.push_back`，记录 `Move to (x, y)` |
+| `submitAttack(attacker, target, message)` | 未结束、不是自己、双方存活、伤害 > 0、属于敌对两队、攻击者未提交移动、`markActed`、`consumeAmmo(1)` 成功（失败则 `resetActionState`） | 扣 1 弹，`waitingAttacks.push_back({attacker,target,damage})`，记录 `Attack <目标>` |
+| `submitBaseAttack(attacker, message)` | 未结束、存活、找到其敌方基地、敌方基地未毁、伤害 > 0、`markActed`、扣 1 弹成功（失败恢复 `Ready`） | 扣 1 弹，入队 `waitingBaseAttacks`，记录 `Attack enemy base` |
+| `submitSupply(robot, message)` | 未结束、存活、属于本场、位于己方补给区（三维半开区间）、HP 与弹药不同时满、`markActed` | 入队 `waitingSupplies`，记录 `Supply` |
 
-两个入口均未调用 `Map::canRobotStandAt(OBB,AABB)`。该重载尚不存在。共用地图判据不自动统一路径分段、受阻语义或行动消耗。
+- 提交返回 `false` 时只写 `message`，不改订单、资源或行动状态（扣弹失败会恢复为 `Ready`）。不存在“先占位后扣资源”的半成功状态。
+- 攻击与基地攻击**不检查距离**，距离在结算时检查；伤害使用机型虚函数 `getAttackDamage()` 并在入队时快照。基地攻击没有“已攻击者死亡就取消”的逻辑：队列中已成功提交的伤害都会执行。
+- 核心里没有 `submitSkip`；跳过仅存在于界面层（控制台 `0` 不提交订单；Raylib 只写 `Choice`/订单表，不改变 `Robot::ActionState`）。
 
-## 三维几何与地形
+### 移动的同步预测与回退
 
-- `include/Position.h` 是三个初值 0 的 int。x、y 在水平面，z 向上，单位 mm。`RobotOrientation.h` 为 double 的 yaw、pitch、roll，单位弧度。水平车体的 AABB 从底面中心按长宽各取一半，z 从地面到地面加车高。
-- `include/AABB.h:14–19` 要求三个轴都有严格正重叠。仅贴面不相交。点障碍检测包含端点。`include/OBB.h:21–53` 按 `Rz(yaw) · Ry(-pitch) · Rx(roll)` 生成三条局部轴，几何中心沿局部 Z 偏移半高。外接 AABB 下取整最小值、上取整最大值。
-- `isOBBOverlap` 先用外接 AABB 排除，再按 SAT 检查双方各 3 个轴与 9 个叉积轴。绝对旋转矩阵加 `1e-8`，任一分离轴即可排除。近接触时需区分轴对齐筛选与旋转投影的容差。历史修正的 B 轴列索引与叉积半径在 `OBB.h:110–129` 可见。
-- `Map.cpp:39–102` 的 OBB 边界实际委托 `isInside(AABB)`，除 XY 还要求合法盒和 `minZ >= 0`。倾斜车体在坡脚可能被误拒。`isObstacle(OBB)` 通过 `makeObstacleOBB` 将静态 AABB 转为轴对齐 OBB 后做 SAT。`165–185` 的两个通行入口各自组合边界、障碍和地形。
-- `Terrain.cpp:5–64` 管理不相交的 XY 区域，共边也拒绝。未覆盖处高 0。Ground、Highland、Tunnel 取 `startHeight`，Ramp 沿 X 或 Y 整数插值。`66–112` 检查底面中心落地和隧道净空，AABB 还查整个 XY 投影。底心 x 使用 minX。`114–135` 由 `atan2(高差, 水平距离)` 得到 X 坡 pitch、Y 坡 roll。未求任意 yaw 下的坡面姿态、完整接地点或连续碰撞。
+- `getNextMovementPosition(current, target)`（`src/MovementStep.cpp`）取水平剩余距离：若 ≤ 50 mm，返回目标；否则按 `50/距离` 比例分别对 dx、dy 做 `std::lround` 后相加。它不保证欧氏步长恰为 50 mm，也没有寻路。
+- 每步先为所有仍有订单且未停止/未完成的机器人计算下一步与姿态；某一步地图检查失败时把该机器人 `stopped=true` 并恢复本步位置和姿态，不再继续。
+- 机器人对检查只针对“至少一方在本步仍在移动”的对，使用双方预测位置与预测姿态的 OBB；重叠则把仍在移动的一方标为停止并回退本步。因为回退可能让别的对象重新变得可移动，代码用 `do…while(hasNewstop)` 反复检查，直到一整轮没有新增停止者。
+- 所有步结束后，`hasMoveOrder` 的机器人把 `currentPosition/currentOrientation` 写回真实对象；没有做“先到先得”的写回竞争。已停止者写回的是最后一个安全位置；到达目标者写回目标点。
+- `Battle` 内部逐步检查地图使用 `Map::canRobotStandAt(OBB, AABB)`，姿态每步更新（`getOrientationAt` + 保留 yaw）；`Robot::tryMove` 是另一条独立入口，语义不同（整次成功或整次失败），不参与正式对局。
 
-## 后续可视化可直接读取什么
+### 伤害、补给与终局
 
-`Team::getRobotCount/getRobot`、`Robot::getPosition/getOrientation/getCollisionOBB`、HP 与弹药 getter、`Battle` 的回合与结果查询可供显示。`Map` 有尺寸和点查询，未公开完整障碍、区域和地形集合的只读遍历。没有场景、摄像机、模型、动画轨迹或渲染适配层。`tools/environment/raylib_check.cpp` 仅演示立方体。毫米到显示单位、坐标轴转换及结算事件的暴露方式留待后续讨论。
+- 结算顺序固定为：移动写回 → 补给 → 机器人攻击 → 基地攻击 → `determineBattleResult()`。因此补给可抵消同回合后续伤害；射程按移动后的位置判定。
+- 每回合结算后若未终局：所有存活机器人 `resetActionState()`（阵亡者重置无效果），`roundNumber++`。若本回合判出终局：直接返回，不重置行动状态，也不增加回合号。
+- `determineBattleResult()` 顺序：双方基地全毁 → 平局；仅蓝基毁 → 红胜；仅红基毁 → 蓝胜；双方机器人总 HP 都为 0 → 平局；仅蓝方全灭 → 红胜；仅红方全灭 → 蓝胜；`roundNumber >= roundLimit` 时先比基地 HP，再比机器人总 HP，仍相同则平局；否则继续。完整表格见根 README“胜负裁决”。
+
+## 对局记录管线
+
+- 核心：`Battle::enableRecord(std::ostream&)` 保存流地址并写 `———— Battle Begin ————`、地图尺寸、回合上限与 `Initial State`。`recordEvent` 仅在有记录流时输出 `Round: N<标签> <事件>`（数字与标签直接相连是既有格式）；`recordState` 输出 `阶段 | Round: N`、双方基地与全车状态，终局时追加 `Battle Result: ...`。
+- 控制台：`src/main.cpp` 以 `std::ios::app` 打开工作目录的 `battle_records.txt` 并调用 `enableRecord`；打不开则退出 1。
+- Raylib：`visualization::Match` 构造时把 `battle.enableRecord(buffer)` 指向自身的 `std::ostringstream`，每次操作后 `flush()` 把原文追加到外部流（`main.cpp` 打开的工作目录 `battle_records.txt`、`demo_records.txt` 或 `verification_records.txt`）。`resolve()` 只把本轮 `resolveRound` 新产生的文本交给 `readEvents` 解析，结合核心前后读数生成回放轨迹与战报事件。
+- 可视化补充记录（2026-12-25）：核心没有公开的跳过/取消记录接口，`Match::note()` 复用同一记录流和核心行格式，追加 `Skipped (voluntary)`、`Skipped (end of side)`；`Match::cancel()` 在核心未判出结果时写一次 `———— Battle Cancelled | Round: N | Phase: Blue planning/Red planning/Replay ————`。这些行为只改记录文本，不改任何核心状态或规则。控制台 EOF 取消标记仍缺失（需改核心，不在本轮授权内）。
+- 记录解析是文本耦合：`Match::readEvents` 识别 `Round: N<标签> ` 开头的 `Hit/Missed/Supplied` 行；无法识别时战报提示核对原始记录，不生成虚假事件。
+
+## Raylib 可视化架构（`visualization/`）
+
+| 文件 | 职责 |
+|---|---|
+| `main.cpp`、`VisualizationApp.*` | 打开记录流、创建窗口、帧循环、F12 截图、正常退出后调用 `Match::cancel()`、`--demo` 帧数上限 |
+| `Match.*` | 拥有地图、两队与 `Battle`；界面侧 `Choice`/`Phase` 状态机（Blue → Red → Replay → Finished）、提交包装、记录缓冲与解析、移动采样验证、补充跳过/取消记录 |
+| `Field.*` | 毫米到米与坐标轴转换 `(x,y,z) → (x,z,-y)/1000`；在开局用 100 mm 网格经 `Map`/`Terrain` 公开查询重建当前布局的 4 障碍、2 补给区、5 地形；地面与单位/基地射线拾取 |
+| `Geometry.*`、`SceneRenderer.*`、`RobotRenderer.*`、`assets/Arena.*`、`assets/Robots.*` | 网格、材质、阴影、场地/基地/三种原创机器人模型、范围与调试线框渲染 |
+| `BattleHUD.*` | 顶部基地与回合栏、两侧编队卡、小地图、战报弹层、底部行动按钮与提示；加载 Windows 中文字体与 Bahnschrift 数字字体 |
+| `CameraController.*`、`InputController.*` | 相机旋转/缩放/平移/聚焦；基于逻辑布局热区与三维射线的输入；50 mm 网格吸附（Shift 取消）；所有键盘/鼠标操作入口 |
+| `EffectsRenderer.*` | 依据核心真实采样轨迹做相邻点光滑平移回放；血条、弹药、基地数值在正确的动画阶段变化；命中、落空、补给等特效 |
+| `assets/metal.vs`、`metal.fs` | 原创顶点/片段着色器（金属材质、警示纹、光照） |
+| `tests/VisualCheck.cpp` | `RM_VERIFY` 图形自检：通过正式控制器热区与射线交互打完三场，核对场景几何、模型包围盒、隧道、回放锁与终局结果 |
+
+- 回放不持有可写 `Robot*`；`Match::resolve` 在核心结算后，用公开的 `getNextMovementPosition`、`getOrientationAt` 从记录起点重放到实际落点并核对终点姿态，只有完全一致才按采样动画，否则只显示落点（`verified == false`）。动画不写回核心。
+- 事件来自核心记录文本（命中/落空/补给）与核心前后 HP、弹药读数；核心规则、伤害与裁决全部保留。
+- `Field` 只适配当前固定的 4/2/5 布局，布局数量变化时抛异常，避免用不完整画面误导操作。地图、移动策略、记录文本若变更，需要同步更新可视化层（见根 README 已知限制）。
